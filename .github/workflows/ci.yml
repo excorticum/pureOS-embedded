@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  check:
+    name: Check & Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rustfmt, clippy
+          targets: x86_64-unknown-none
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Clippy (common + vmm)
+        run: cargo clippy -p common -p vmm -- -D warnings
+
+      - name: Build kernel (x86_64-unknown-none)
+        run: cargo build --release -p kernel --target x86_64-unknown-none
+
+      - name: Build VMM
+        run: cargo build --release -p vmm
+
+      - name: Run unit tests (host crates)
+        run: cargo test -p common -p vmm -- --nocapture
+
+  # Optional: more advanced checks can be added later
+  # (e.g. boot under QEMU, attestation verification, etc.)
