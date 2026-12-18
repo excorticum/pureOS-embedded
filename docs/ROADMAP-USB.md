@@ -4,43 +4,40 @@
 
 Insert USB → power on → Chromium is usable in < 10 seconds, with no traditional OS.
 
-## Current State (v0.1)
+## Current State
 
 - [x] Unikernel core (boot, paging, bump allocator, capability broker)
 - [x] Measured boot + attestation scaffolding
 - [x] USB image builder (`tools/make-usb.sh`)
 - [x] GRUB UEFI configuration
-- [ ] Full Multiboot2 compliance in kernel
-- [ ] Framebuffer (UEFI GOP or virtio-gpu)
-- [ ] Real Chromium embedding
+- [x] Full Multiboot2 compliance
+- [x] Framebuffer driver (Multiboot2 / GOP via GRUB)
+- [x] Chromium module detection + hand-off structure
+- [ ] Identity-map of Chromium module + real jump
+- [ ] Real Chromium binary (minimal build)
 - [ ] Input (keyboard / mouse)
-- [ ] Network stack usable from Chromium
+- [ ] Network stack usable from Chromium via capabilities
 
-## Phase 1 – Reliable Boot (1–2 days)
+## Phase 1 – Reliable Boot + Graphics (done)
 
-- Add proper Multiboot2 header to the kernel
-- Verify boot under QEMU + real hardware
-- Serial console output for debugging
+- Multiboot2 header
+- Framebuffer from Multiboot2 tag
+- Visual "BOOT OK" confirmation
 
-## Phase 2 – Graphics (3–5 days)
+## Phase 2 – Chromium Hand-off (in progress)
 
-- UEFI GOP framebuffer driver
-- Simple display of a boot splash / status
-- Hand-off of the framebuffer to Chromium
+- [x] Module detection
+- [x] Hand-off structure
+- [ ] Map module pages
+- [ ] Jump to entry point
+- [ ] Minimal Chromium that accepts the hand-off
 
-## Phase 3 – Chromium Integration (1 week+)
+## Phase 3 – Full Experience
 
-- Build a minimal Chromium (headless first, then headful)
-- Embed the binary in the image or load it as a module
-- Launch it as the single process of the unikernel
-- Wire network capabilities through the broker
-
-## Phase 4 – Polish
-
-- Secure Boot support (optional)
-- Persistent storage partition
-- Automatic fallback / recovery entry in GRUB
-- Size optimization (target < 300 MB total image)
+- Keyboard / mouse (virtio-input or UEFI SimpleInput leftovers)
+- Network filtering enforced by the broker
+- Persistent storage partition (optional)
+- Secure Boot support
 
 ## Design Principles (never compromise)
 
