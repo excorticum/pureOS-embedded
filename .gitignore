@@ -1,0 +1,41 @@
+# Rust
+/target/
+**/*.rs.bk
+Cargo.lock
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Build artifacts
+*.o
+*.a
+*.so
+*.dylib
+*.bin
+*.elf
+*.img
+*.zst
+
+# Attestation / secrets (never commit real keys)
+*.pem
+*.key
+report.bin
+attestation.json
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# QEMU / debug
+*.qcow2
+core
