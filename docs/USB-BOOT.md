@@ -36,18 +36,32 @@ qemu-system-x86_64 \
   -display gtk
 ```
 
+## Multiboot2 Support
+
+The kernel now contains a full Multiboot2 header. GRUB can load it with:
+
+```grub
+multiboot2 /boot/kernel.elf
+boot
+```
+
+The entry point correctly detects the Multiboot2 magic (`0x36d76289`) and receives the information structure. A minimal parser is available in `kernel/src/multiboot2.rs` and can extract framebuffer information when provided by the bootloader.
+
 ## How it works
 
 1. The machine firmware (UEFI) detects the USB stick and loads `EFI/BOOT/BOOTX64.EFI` (GRUB).
-2. GRUB reads `boot/grub/grub.cfg` and immediately loads `/boot/kernel.elf` via Multiboot2.
+2. GRUB reads `boot/grub/grub.cfg` and loads `/boot/kernel.elf` via Multiboot2.
 3. The unikernel starts, performs measured boot + attestation, initializes the capability broker, and launches Chromium.
-4. The user is presented with a full browser session.
+4. The user is presented with a full browser session (once Chromium embedding is complete).
 
 ## Current Status (Prototype)
 
-- Kernel boots and reaches the spin loop / Chromium launch stub.
-- Multiboot2 path is prepared.
-- Real Chromium binary embedding and graphical framebuffer are the next steps.
+- [x] Multiboot2 header and entry point
+- [x] Basic Multiboot2 information parser
+- [x] USB image builder
+- [ ] Real Chromium binary embedding
+- [ ] Full graphical framebuffer hand-off
+- [ ] Keyboard / mouse input
 
 ## Troubleshooting
 
@@ -55,12 +69,5 @@ qemu-system-x86_64 \
 |---------|----------------|----------|
 | Machine ignores USB | Secure Boot enabled | Disable Secure Boot or sign the bootloader |
 | GRUB not found | Incorrect EFI path | Ensure `EFI/BOOT/BOOTX64.EFI` exists |
-| Kernel panic | Missing Multiboot2 support | Check kernel entry point |
-| Black screen | No framebuffer yet | Use serial console for debugging |
-
-## Next Development Steps
-
-1. Full Multiboot2 header in the kernel
-2. UEFI Graphics Output Protocol (GOP) for framebuffer
-3. Embedding a real Chromium binary
-4. Optional: systemd-boot instead of GRUB for even smaller footprint
+| Kernel does not start | Multiboot2 header missing / misaligned | Rebuild kernel and regenerate image |
+| Black screen | No framebuffer yet | Use serial console (`-serial stdio`) for debugging |
