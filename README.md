@@ -6,6 +6,8 @@
 
 A monocible, capability-based system that eliminates the traditional OS layer between the hardware/firmware and the browser. Designed for maximum isolation, minimal attack surface, deterministic behavior, and sub-50ms cold starts.
 
+**New:** Bootable USB support — create a stick that boots directly into the unikernel + Chromium.
+
 ### Core Principles
 - Single address space / single process
 - Capability model enforced by the Rust type system
@@ -15,59 +17,60 @@ A monocible, capability-based system that eliminates the traditional OS layer be
 - Network filtering before any transmission
 - Chromium treated as an untrusted black box
 
-## Architecture Overview
+## Quick Start (Development)
 
+```bash
+cargo build --release -p kernel --target x86_64-unknown-none
+cargo run --release -p vmm
 ```
-Firmware / QEMU
-    ↓
-Kernel (Rust no_std)
-  ├─ boot.s + rust_entry
-  ├─ Identity paging + NX
-  ├─ Bump allocator
-  ├─ Capability Broker (type-safe)
-  ├─ Virtio-net (filtered)
-  └─ Measured attestation
-    ↓
-Single process: Chromium (headless/headful)
+
+## Create a Bootable USB Image
+
+```bash
+# Build the kernel first
+cargo build --release -p kernel --target x86_64-unknown-none
+
+# Generate the image
+chmod +x tools/make-usb.sh
+./tools/make-usb.sh pureos-usb.img 512
+
+# Write to USB (WARNING: erases the target device)
+sudo dd if=pureos-usb.img of=/dev/sdX bs=4M status=progress oflag=sync
 ```
+
+See [docs/USB-BOOT.md](docs/USB-BOOT.md) for full instructions and QEMU testing.
 
 ## Repository Structure
 
 ```
 pureOS-embedded/
-├─ Cargo.toml                 # Workspace
+├─ Cargo.toml
 ├─ README.md
 ├─ ARCHITECTURE.md
 ├─ SECURITY.md
-├─ LICENSE
-├─ Makefile
-├─ .cargo/config.toml
-├─ common/                    # Shared types & errors
-├─ kernel/                    # Unikernel (no_std)
-│   ├─ asm/boot.s
-│   ├─ linker.ld
-│   └─ src/
-├─ vmm/                       # Host mini-VMM (std)
-└─ tools/
+├─ docs/
+│   ├─ USB-BOOT.md
+│   └─ ROADMAP-USB.md
+├─ tools/
+│   ├─ make-usb.sh          # USB image builder
+│   ├─ verify_attestation.py
+│   └─ build_image.py
+├─ common/
+├─ kernel/
+└─ vmm/
 ```
 
-## Quick Start
+## Documentation
 
-```bash
-# Prerequisites: Rust nightly, QEMU + KVM, zstd
-
-cargo build --release -p kernel
-cargo run --release -p vmm
-```
-
-## Security Model
-
-See [SECURITY.md](SECURITY.md) for the full threat model, invariants, and attestation design.
+- [ARCHITECTURE.md](ARCHITECTURE.md) – Detailed design
+- [SECURITY.md](SECURITY.md) – Threat model & invariants
+- [docs/USB-BOOT.md](docs/USB-BOOT.md) – How to create and use a bootable USB
+- [docs/ROADMAP-USB.md](docs/ROADMAP-USB.md) – Path to full Chromium-on-USB experience
 
 ## Status
 
-This is a high-quality prototype. The core isolation, capability system, measured boot, and VMM scaffolding are implemented. Chromium integration is stubbed and ready to be replaced by a real sealed binary.
+This is a high-quality prototype. The core isolation, capability system, measured boot, VMM scaffolding, and USB image generation are implemented. Real Chromium embedding and graphical output are the next major milestones.
 
 ## License
 
-Apache-2.0 (see LICENSE)
+Apache-2.0
