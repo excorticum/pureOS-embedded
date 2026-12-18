@@ -36,31 +36,34 @@ qemu-system-x86_64 \
   -display gtk
 ```
 
-## Multiboot2 Support
+## Multiboot2 + Framebuffer
 
-The kernel now contains a full Multiboot2 header. GRUB can load it with:
+The kernel contains a full Multiboot2 header that requests a framebuffer. When GRUB provides one (via UEFI GOP), the kernel:
 
-```grub
-multiboot2 /boot/kernel.elf
-boot
-```
+1. Parses the framebuffer tag
+2. Initializes a linear framebuffer driver
+3. Clears the screen to a dark color
+4. Draws a simple "BOOT OK" status message
 
-The entry point correctly detects the Multiboot2 magic (`0x36d76289`) and receives the information structure. A minimal parser is available in `kernel/src/multiboot2.rs` and can extract framebuffer information when provided by the bootloader.
+This gives immediate visual confirmation that graphics are working.
+
+See [FRAMEBUFFER.md](FRAMEBUFFER.md) for technical details.
 
 ## How it works
 
 1. The machine firmware (UEFI) detects the USB stick and loads `EFI/BOOT/BOOTX64.EFI` (GRUB).
-2. GRUB reads `boot/grub/grub.cfg` and loads `/boot/kernel.elf` via Multiboot2.
-3. The unikernel starts, performs measured boot + attestation, initializes the capability broker, and launches Chromium.
-4. The user is presented with a full browser session (once Chromium embedding is complete).
+2. GRUB reads `boot/grub/grub.cfg` and loads `/boot/kernel.elf` via Multiboot2, requesting a graphics mode.
+3. The unikernel starts, initializes the framebuffer, performs measured boot + attestation, and prepares to launch Chromium.
+4. Once Chromium embedding is complete, the user will be presented with a full browser session.
 
 ## Current Status (Prototype)
 
 - [x] Multiboot2 header and entry point
-- [x] Basic Multiboot2 information parser
+- [x] Multiboot2 information parser
+- [x] Framebuffer driver (clear, pixels, simple text)
 - [x] USB image builder
 - [ ] Real Chromium binary embedding
-- [ ] Full graphical framebuffer hand-off
+- [ ] Full font + richer graphics
 - [ ] Keyboard / mouse input
 
 ## Troubleshooting
@@ -69,5 +72,5 @@ The entry point correctly detects the Multiboot2 magic (`0x36d76289`) and receiv
 |---------|----------------|----------|
 | Machine ignores USB | Secure Boot enabled | Disable Secure Boot or sign the bootloader |
 | GRUB not found | Incorrect EFI path | Ensure `EFI/BOOT/BOOTX64.EFI` exists |
+| Black screen / no "BOOT OK" | Bootloader did not provide a framebuffer | Force a graphics mode in GRUB or check OVMF |
 | Kernel does not start | Multiboot2 header missing / misaligned | Rebuild kernel and regenerate image |
-| Black screen | No framebuffer yet | Use serial console (`-serial stdio`) for debugging |

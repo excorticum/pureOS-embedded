@@ -79,18 +79,18 @@ impl Iterator for TagIterator {
     }
 }
 
-/// Placeholder for future framebuffer information extraction
-pub struct FramebufferInfo {
+/// Raw framebuffer information extracted from the Multiboot2 tag
+#[derive(Debug, Clone, Copy)]
+pub struct RawFramebuffer {
     pub addr: u64,
+    pub pitch: u32,
     pub width: u32,
     pub height: u32,
-    pub pitch: u32,
     pub bpp: u8,
 }
 
 /// Try to extract framebuffer information if present
-/// Returns None if no usable framebuffer tag was found
-pub unsafe fn find_framebuffer(info: *const Multiboot2Info) -> Option<FramebufferInfo> {
+pub unsafe fn find_framebuffer(info: *const Multiboot2Info) -> Option<RawFramebuffer> {
     if info.is_null() {
         return None;
     }
@@ -98,20 +98,29 @@ pub unsafe fn find_framebuffer(info: *const Multiboot2Info) -> Option<Framebuffe
     for tag in TagIterator::new(info) {
         let header = &*tag;
         if header.typ == tag_type::FRAMEBUFFER && header.size >= 32 {
-            // Layout of framebuffer tag (simplified):
-            // u64 addr, u32 pitch, u32 width, u32 height, u8 bpp, ...
+            // Multiboot2 Framebuffer tag layout (partial):
+            // u32 type, u32 size
+            // u64 framebuffer_addr
+            // u32 pitch
+            // u32 width
+            // u32 height
+            // u8  bpp
+            // u8  type (1 = RGB, etc.)
+            // ... color info
+
             let base = tag as *const u8;
+
             let addr = core::ptr::read_unaligned(base.add(8) as *const u64);
             let pitch = core::ptr::read_unaligned(base.add(16) as *const u32);
             let width = core::ptr::read_unaligned(base.add(20) as *const u32);
             let height = core::ptr::read_unaligned(base.add(24) as *const u32);
             let bpp = *base.add(28);
 
-            return Some(FramebufferInfo {
+            return Some(RawFramebuffer {
                 addr,
+                pitch,
                 width,
                 height,
-                pitch,
                 bpp,
             });
         }

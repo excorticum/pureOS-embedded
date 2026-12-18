@@ -10,6 +10,7 @@ mod virtio_net;
 mod attest;
 mod panic;
 mod multiboot2;
+mod framebuffer;
 
 use common::InstanceManifest;
 use multiboot2::Multiboot2Info;
@@ -21,12 +22,12 @@ use multiboot2::Multiboot2Info;
 /// - null (when loaded by QEMU -kernel or other simple loaders)
 #[no_mangle]
 pub unsafe extern "C" fn kmain(multiboot_info: *const Multiboot2Info) -> ! {
+    // Try to initialize the framebuffer as early as possible
+    // so that we can display boot status.
+    framebuffer::init_from_multiboot(multiboot_info);
+
     // For the current prototype we still use a static / injected manifest.
     // In a later stage the Multiboot2 module tags will carry the real signed manifest.
-    let manifest_ptr = core::ptr::null::<InstanceManifest>(); // placeholder
-
-    // Fallback: if we have no real manifest yet, we create a minimal one in BSS
-    // so that the rest of the boot path can continue.
     static mut FALLBACK_MANIFEST: InstanceManifest = InstanceManifest {
         instance_id: [0u8; 16],
         allowed_destinations: [0u8; 256],
@@ -34,14 +35,7 @@ pub unsafe extern "C" fn kmain(multiboot_info: *const Multiboot2Info) -> ! {
         manifest_hash: [0u8; 32],
     };
 
-    let manifest = if manifest_ptr.is_null() {
-        &FALLBACK_MANIFEST
-    } else {
-        &*manifest_ptr
-    };
-
-    // Optional: extract framebuffer information for future graphical output
-    let _fb = multiboot2::find_framebuffer(multiboot_info);
+    let manifest = &FALLBACK_MANIFEST;
 
     // Verify manifest hash (currently a no-op with the fallback)
     if !attest::verify_manifest_hash(manifest) {
@@ -59,6 +53,11 @@ pub unsafe extern "C" fn kmain(multiboot_info: *const Multiboot2Info) -> ! {
     // Measured boot / attestation
     let report = attest::measure_and_sign(manifest);
     attest::publish_report(&report);
+
+    // If we have a framebuffer, show a simple success indicator
+    if let Some(fb) = framebuffer::get() {
+        fb.draw_string(20, 40, b"OK", 0x0000ff88);
+    }
 
     // Launch Chromium (stub)
     broker.launch_chromium();
