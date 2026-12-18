@@ -1,0 +1,5 @@
+[build]
+target = "x86_64-unknown-none"
+
+[target.x86_64-unknown-none]
+runner = "qemu-system-x86_64 -enable-kvm -cpu host -m 512 -nographic -serial stdio -kernel"
