@@ -1,12 +1,12 @@
 //! Chromium integration & hand-off
 //!
 //! This module prepares the environment for launching Chromium as the single
-//! process of the unikernel. In the current prototype the actual binary is
-//! still a stub. The design is ready for a real Multiboot2 module containing
-//! a sealed Chromium binary.
+//! process of the unikernel. It identity-maps the Multiboot2 module containing
+//! the Chromium binary and jumps to its entry point.
 
 use crate::framebuffer::Framebuffer;
 use crate::multiboot2::{self, Multiboot2Info};
+use crate::paging;
 
 /// Information about a loaded Multiboot2 module (used for Chromium)
 #[derive(Debug, Clone, Copy)]
@@ -33,19 +33,11 @@ pub unsafe fn find_chromium_module(info: *const Multiboot2Info) -> Option<Module
         if header.typ == multiboot2::tag_type::MODULE && header.size >= 16 {
             let base = tag as *const u8;
 
-            // Multiboot2 Module tag layout:
-            // u32 type, u32 size
-            // u32 mod_start
-            // u32 mod_end
-            // char cmdline[]  (null-terminated)
-
             let start = core::ptr::read_unaligned(base.add(8) as *const u32) as u64;
             let end = core::ptr::read_unaligned(base.add(12) as *const u32) as u64;
 
-            // cmdline starts at offset 16
             let cmdline_ptr = base.add(16);
             let cmdline = if *cmdline_ptr != 0 {
-                // Very simple C-string to &str conversion (assumes valid UTF-8)
                 let mut len = 0;
                 while *cmdline_ptr.add(len) != 0 && len < 256 {
                     len += 1;
@@ -67,27 +59,25 @@ pub unsafe fn find_chromium_module(info: *const Multiboot2Info) -> Option<Module
     None
 }
 
-/// Hand-off structure that would be passed to Chromium
-/// (in a real implementation this would be placed in a known memory location
-/// or passed via registers / a well-defined ABI)
+/// Hand-off structure passed to Chromium
 #[repr(C)]
 pub struct ChromiumHandoff {
-    /// Magic for validation
     pub magic: u64,
-    /// Framebuffer physical address
     pub fb_addr: u64,
     pub fb_width: u32,
     pub fb_height: u32,
     pub fb_pitch: u32,
     pub fb_bpp: u8,
     pub _padding: [u8; 3],
-    /// Entry point of the Chromium binary (if loaded as module)
     pub entry_point: u64,
-    /// Size of the Chromium binary
     pub binary_size: u64,
 }
 
 pub const HANDOFF_MAGIC: u64 = 0x505552454f530001; // "PUREOS" + version
+
+/// Well-known physical address where the hand-off structure is placed
+/// so that Chromium can locate it reliably.
+pub const HANDOFF_ADDR: u64 = 0x10000;
 
 /// Prepare the hand-off structure
 pub fn prepare_handoff(
@@ -122,27 +112,50 @@ pub fn prepare_handoff(
     handoff
 }
 
-/// Launch Chromium (current implementation is a controlled stub)
+/// Place the hand-off structure at the well-known address
+pub unsafe fn publish_handoff(handoff: &ChromiumHandoff) {
+    let dst = HANDOFF_ADDR as *mut ChromiumHandoff;
+    core::ptr::write_volatile(dst, *handoff);
+}
+
+/// Identity-map the Chromium module and jump to its entry point.
 ///
-/// In a full implementation this would:
-/// 1. Identity-map the Chromium binary pages
-/// 2. Set up a minimal execution environment
-/// 3. Jump to the Chromium entry point with the hand-off information
+/// # Safety
+/// - The module range must be valid physical memory.
+/// - The binary must be prepared to run in this environment
+///   (or we are in prototype/stub mode).
 pub unsafe fn launch(handoff: &ChromiumHandoff) -> ! {
-    // Visual feedback if we have a framebuffer
-    if handoff.fb_addr != 0 {
-        if let Some(fb) = crate::framebuffer::get() {
-            fb.draw_string(20, 60, b"CHROMIUM", 0x00ffaa00);
-        }
+    // Visual feedback
+    if let Some(fb) = crate::framebuffer::get() {
+        fb.draw_string(20, 60, b"CHROMIUM", 0x00ffaa00);
     }
 
-    // Prototype behaviour: we have no real Chromium binary yet.
-    // We simply enter a low-power halt loop.
-    // When a real binary is present, the code below would be replaced by a jump.
+    // Publish the hand-off structure at a known address
+    publish_handoff(handoff);
 
     if handoff.entry_point != 0 && handoff.binary_size > 0 {
-        // Future: jump to entry_point
-        // For now we still fall through to the halt loop.
+        // Identity-map the module pages as executable
+        let start = handoff.entry_point;
+        let end = start + handoff.binary_size;
+        paging::map_identity_range(start, end, true);
+
+        // Jump to the entry point.
+        // We pass the hand-off address in RDI (System V ABI first argument).
+        let entry = handoff.entry_point;
+        let handoff_addr = HANDOFF_ADDR;
+
+        core::arch::asm!(
+            "mov rdi, {handoff}",
+            "jmp {entry}",
+            handoff = in(reg) handoff_addr,
+            entry = in(reg) entry,
+            options(noreturn)
+        );
+    }
+
+    // No valid module – fall back to halt loop (prototype behaviour)
+    if let Some(fb) = crate::framebuffer::get() {
+        fb.draw_string(20, 80, b"NO MOD", 0x00ff4444);
     }
 
     loop {

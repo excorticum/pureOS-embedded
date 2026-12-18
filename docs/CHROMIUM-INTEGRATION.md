@@ -2,42 +2,43 @@
 
 ## Goal
 
-The unikernel exists for one purpose: to run Chromium as securely and with as little overhead as possible. Everything else (capability broker, measured boot, framebuffer, network filtering) exists to support this single application.
+The unikernel exists for one purpose: to run Chromium as securely and with as little overhead as possible.
 
 ## Current Status
 
-| Component                        | Status          |
-|----------------------------------|-----------------|
-| Multiboot2 module detection      | Implemented     |
-| Hand-off structure               | Implemented     |
-| Framebuffer hand-off fields      | Implemented     |
-| Real Chromium binary embedding   | Not yet         |
-| Jump to Chromium entry point     | Stubbed         |
-| Network capability wiring        | Design ready    |
+| Component                              | Status      |
+|----------------------------------------|-------------|
+| Multiboot2 module detection            | Done        |
+| Hand-off structure                     | Done        |
+| Framebuffer hand-off fields            | Done        |
+| Publish hand-off at known address      | Done        |
+| Identity-map of the module pages       | Done        |
+| Real jump to entry point               | Done        |
+| Real Chromium binary                   | Not yet     |
+| Network capability wiring              | Design ready|
 
-## Architecture of the Hand-off
+## Boot Sequence with Chromium
 
 ```
 GRUB
-  │
-  │  loads kernel.elf + (optional) chromium module
+  │  multiboot2 /boot/kernel.elf
+  │  module2    /boot/chromium.bin "chromium"
   ▼
 Unikernel
-  │
-  │  1. Initialize framebuffer from Multiboot2 tag
-  │  2. Initialize memory, paging, broker, attestation
-  │  3. Locate Chromium Multiboot2 module
-  │  4. Build ChromiumHandoff structure
-  │  5. Jump to Chromium entry point
+  1. Initialize framebuffer
+  2. Initialize memory + paging
+  3. Detect Chromium module
+  4. Build & publish ChromiumHandoff at 0x10000
+  5. Identity-map the module range (executable)
+  6. jmp to module entry point (RDI = hand-off address)
   ▼
-Chromium (single process)
-  │
-  ├─ receives framebuffer address / geometry
-  ├─ receives capability tokens via broker
-  └─ renders directly into the linear framebuffer
+Chromium
+  - Reads hand-off structure
+  - Takes ownership of the linear framebuffer
+  - Runs as the single process of the system
 ```
 
-## ChromiumHandoff structure
+## ChromiumHandoff (ABI)
 
 ```rust
 #[repr(C)]
@@ -48,37 +49,41 @@ pub struct ChromiumHandoff {
     pub fb_height: u32,
     pub fb_pitch: u32,
     pub fb_bpp: u8,
-    pub entry_point: u64,    // physical address of the binary
+    pub entry_point: u64,
     pub binary_size: u64,
 }
 ```
 
-This structure is the contract between the unikernel and Chromium. A future Chromium port would read this structure from a well-known location or from a register.
+Location: physical address `0x10000`  
+Passed also in `RDI` at the moment of the jump (System V ABI).
 
-## How to supply a real Chromium binary (future)
+## How to test the jump path today
 
-1. Build a minimal Chromium (headless or headful) as a static binary.
-2. Place it on the ESP, for example as `/boot/chromium.bin`.
-3. Tell GRUB to load it as a Multiboot2 module:
+Even without a real Chromium, you can supply any small binary (or even a simple infinite loop) as a Multiboot2 module. The kernel will:
+
+1. Map it executable
+2. Jump to its first byte
+3. Pass the hand-off address in RDI
 
 ```grub
 multiboot2 /boot/kernel.elf
-module2 /boot/chromium.bin "chromium"
+module2 /boot/test.bin "chromium"
 boot
 ```
 
-4. The kernel will detect the module, fill the hand-off structure, and (once the jump is implemented) transfer control.
+## Next steps for a real Chromium
 
-## Design constraints for the Chromium port
+1. Build a minimal Chromium (or a custom browser engine) that:
+   - Expects the hand-off structure at `0x10000` or in `RDI`
+   - Can render into a linear framebuffer
+   - Does not require a full traditional OS
+2. Place the binary on the ESP as `/boot/chromium.bin`
+3. Regenerate the USB image with:
+   ```bash
+   ./tools/make-usb.sh pureos-usb.img 1024 /path/to/chromium.bin
+   ```
 
-- Must be able to run as a single process with no fork/exec of helper processes (or the helpers must be pre-spawned / replaced by in-process equivalents).
-- Must accept an externally provided linear framebuffer.
-- Network access must go through the capability broker (no raw sockets).
-- Ideally compiled with CFI / ShadowCallStack and other hardening flags.
+## Security notes
 
-## Next concrete steps
-
-1. Implement identity mapping of the module pages.
-2. Replace the halt loop in `chromium::launch` with a real jump.
-3. Build or obtain a minimal Chromium binary that understands the hand-off.
-4. Update `tools/make-usb.sh` to optionally include the Chromium binary and the corresponding GRUB `module2` line.
+- The module is mapped executable and writable for simplicity in the prototype.
+- A production version should map it read+execute only after any necessary relocations, and should verify a signature before jumping.

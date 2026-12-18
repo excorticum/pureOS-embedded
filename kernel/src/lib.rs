@@ -22,7 +22,7 @@ pub unsafe extern "C" fn kmain(multiboot_info: *const Multiboot2Info) -> ! {
     // 1. Framebuffer as early as possible
     framebuffer::init_from_multiboot(multiboot_info);
 
-    // 2. Fallback manifest (will later come from a Multiboot2 module or signed section)
+    // 2. Fallback manifest
     static mut FALLBACK_MANIFEST: InstanceManifest = InstanceManifest {
         instance_id: [0u8; 16],
         allowed_destinations: [0u8; 256],
@@ -37,7 +37,7 @@ pub unsafe extern "C" fn kmain(multiboot_info: *const Multiboot2Info) -> ! {
     paging::enable();
 
     // 4. Capability broker
-    let broker = broker::Broker::new(manifest);
+    let _broker = broker::Broker::new(manifest);
 
     // 5. Measured boot / attestation
     let report = attest::measure_and_sign(manifest);
@@ -52,6 +52,6 @@ pub unsafe extern "C" fn kmain(multiboot_info: *const Multiboot2Info) -> ! {
     let module = chromium::find_chromium_module(multiboot_info);
     let handoff = chromium::prepare_handoff(framebuffer::get(), module);
 
-    // 8. Launch (currently a stub that shows "CHROMIUM" and halts)
+    // 8. Identity-map + jump (or halt if no module)
     chromium::launch(&handoff);
 }
