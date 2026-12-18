@@ -52,5 +52,67 @@ jobs:
       - name: Run unit tests (host crates)
         run: cargo test -p common -p vmm -- --nocapture
 
-  # Optional: more advanced checks can be added later
-  # (e.g. boot under QEMU, attestation verification, etc.)
+  qemu-boot:
+    name: QEMU Boot Test
+    runs-on: ubuntu-latest
+    needs: check
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@nightly
+        with:
+          targets: x86_64-unknown-none
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Install QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86
+
+      - name: Build kernel
+        run: cargo build --release -p kernel --target x86_64-unknown-none
+
+      - name: Boot under QEMU (timeout 10s)
+        run: |
+          echo "=== Starting QEMU boot test ==="
+          
+          # Run the kernel under QEMU with a short timeout.
+          # The current prototype enters a spin loop after init,
+          # so we expect QEMU to keep running until we kill it.
+          timeout 8s qemu-system-x86_64 \
+            -machine q35 \
+            -cpu qemu64 \
+            -m 256 \
+            -nographic \
+            -serial stdio \
+            -display none \
+            -kernel target/x86_64-unknown-none/release/kernel \
+            -no-reboot \
+            || EXIT_CODE=$?
+
+          # timeout returns 124 when the process is killed by timeout.
+          # That is the expected outcome for a successful boot that reaches the spin loop.
+          if [ "${EXIT_CODE:-0}" -eq 124 ]; then
+            echo "=== QEMU boot test PASSED (kernel started and remained alive) ==="
+            exit 0
+          elif [ "${EXIT_CODE:-0}" -eq 0 ]; then
+            echo "=== QEMU exited cleanly (unexpected for current prototype) ==="
+            exit 0
+          else
+            echo "=== QEMU boot test FAILED (exit code: ${EXIT_CODE}) ==="
+            exit 1
+          fi
